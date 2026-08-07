@@ -1,65 +1,162 @@
-const Event = require('../models/Event');
+/**
+ * Event Controller — Thin controller delegating to eventService.
+ */
 
-exports.getEvents = async (req, res) => {
+const eventService = require('../services/eventService');
+const recommendationService = require('../services/recommendationService');
+
+/**
+ * GET /api/events
+ */
+exports.getEvents = async (req, res, next) => {
     try {
-        const filters = {};
-        if (req.query.category) filters.category = req.query.category;
-        if (req.query.search) filters.title = { $regex: req.query.search, $options: 'i' };
+        const { category, search, status, eventType, page, limit } = req.query;
+        const result = await eventService.getEvents({ category, search, status, eventType, page, limit });
 
-        const events = await Event.find(filters).populate('createdBy', 'name email');
-        res.json(events);
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
-    }
-};
+        // Backward compatible: return array directly if no pagination params
+        if (!page && !limit) {
+            return res.json(result.events);
+        }
 
-exports.getEventById = async (req, res) => {
-    try {
-        const event = await Event.findById(req.params.id).populate('createdBy', 'name email');
-        if (!event) return res.status(404).json({ message: 'Event not found' });
-        res.json(event);
-    } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
-    }
-};
-
-exports.createEvent = async (req, res) => {
-    try {
-        const { title, description, date, location, category, totalSeats, ticketPrice, image } = req.body;
-        const event = await Event.create({
-            title,
-            description,
-            date,
-            location,
-            category,
-            totalSeats,
-            availableSeats: totalSeats,
-            ticketPrice: ticketPrice || 0,
-            image: image || '',
-            createdBy: req.user.id
+        res.json({
+            success: true,
+            ...result,
         });
-        res.status(201).json(event);
     } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
+        next(error);
     }
 };
 
-exports.updateEvent = async (req, res) => {
+/**
+ * GET /api/events/trending
+ */
+exports.getTrendingEvents = async (req, res, next) => {
     try {
-        const event = await Event.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        if (!event) return res.status(404).json({ message: 'Event not found' });
+        const events = await eventService.getTrendingEvents(parseInt(req.query.limit) || 6);
+        res.json({ success: true, events });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /api/events/latest
+ */
+exports.getLatestEvents = async (req, res, next) => {
+    try {
+        const events = await eventService.getLatestEvents(parseInt(req.query.limit) || 6);
+        res.json({ success: true, events });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /api/events/recommended
+ */
+exports.getRecommendedEvents = async (req, res, next) => {
+    try {
+        const recommendations = await recommendationService.getRecommendations(req.user.id);
+        res.json({ success: true, events: recommendations });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /api/events/my-events (host dashboard)
+ */
+exports.getMyEvents = async (req, res, next) => {
+    try {
+        const events = await eventService.getEventsByHost(req.user.id);
+        res.json({ success: true, events });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /api/events/:id
+ */
+exports.getEventById = async (req, res, next) => {
+    try {
+        const event = await eventService.getEventById(req.params.id);
         res.json(event);
     } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
     }
 };
 
-exports.deleteEvent = async (req, res) => {
+/**
+ * POST /api/events — Any verified user can create.
+ */
+exports.createEvent = async (req, res, next) => {
     try {
-        const event = await Event.findByIdAndDelete(req.params.id);
-        if (!event) return res.status(404).json({ message: 'Event not found' });
-        res.json({ message: 'Event deleted successfully' });
+        const event = await eventService.createEvent(req.body, req.user.id);
+        res.status(201).json({ success: true, event });
     } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * PUT /api/events/:id
+ */
+exports.updateEvent = async (req, res, next) => {
+    try {
+        const event = await eventService.updateEvent(
+            req.params.id,
+            req.body,
+            req.user.id,
+            req.user.role
+        );
+        res.json({ success: true, event });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * DELETE /api/events/:id
+ */
+exports.deleteEvent = async (req, res, next) => {
+    try {
+        await eventService.deleteEvent(req.params.id, req.user.id, req.user.role);
+        res.json({ success: true, message: 'Event deleted successfully' });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * PATCH /api/events/:id/status
+ */
+exports.updateEventStatus = async (req, res, next) => {
+    try {
+        const { status } = req.body;
+        const event = await eventService.updateEventStatus(
+            req.params.id,
+            status,
+            req.user.id,
+            req.user.role
+        );
+        res.json({ success: true, event });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
     }
 };

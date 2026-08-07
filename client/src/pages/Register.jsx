@@ -1,13 +1,24 @@
 import React, { useState, useContext } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
+import api from '../utils/axios';
+
+const EVENT_CATEGORIES = [
+    "Technology", "Business", "Music", "Art", "Sports", 
+    "Education", "Health", "Food", "Travel", "Gaming", 
+    "Science", "Community", "Networking", "Workshop", 
+    "Hackathon", "Conference", "Meetup", "Webinar", 
+    "Dance", "Party"
+];
 
 const Register = () => {
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [otp, setOtp] = useState('');
-    const [showOTP, setShowOTP] = useState(false);
+    const [step, setStep] = useState(1);
+    const [interests, setInterests] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -19,12 +30,16 @@ const Register = () => {
         setLoading(true);
         setError('');
         try {
-            if (!showOTP) {
+            if (step === 1) {
                 await register(name, email, password);
-                setShowOTP(true);
+                setStep(2);
                 setError('');
-            } else {
+            } else if (step === 2) {
                 await verifyOTP(email, otp);
+                setStep(3); // Go to Interests step
+            } else if (step === 3) {
+                // Save interests and go to dashboard
+                await api.put('/profile', { interests });
                 navigate('/dashboard');
             }
         } catch (err) {
@@ -37,14 +52,18 @@ const Register = () => {
     return (
         <div className="max-w-md mx-auto mt-16 bg-white p-8 rounded-xl shadow-lg border border-gray-100">
             <div className="text-center mb-8">
-                <h2 className="text-3xl font-extrabold text-gray-900 mb-2">Create an Account</h2>
-                <p className="text-gray-500">Join Eventora today</p>
+                <h2 className="text-3xl font-extrabold text-gray-900 mb-2">
+                    {step === 1 ? 'Create an Account' : step === 2 ? 'Verify Email' : 'Select Interests'}
+                </h2>
+                <p className="text-gray-500">
+                    {step === 3 ? 'Personalize your Eventora experience' : 'Join Eventora today'}
+                </p>
             </div>
 
             {error && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-6 text-center shadow-inner border border-red-100">{error}</div>}
 
             <form onSubmit={handleSubmit} className="space-y-5">
-                {!showOTP ? (
+                {step === 1 && (
                     <>
                         <div>
                             <label className="block text-sm font-semibold text-gray-700 mb-2">Full Name</label>
@@ -77,7 +96,9 @@ const Register = () => {
                             />
                         </div>
                     </>
-                ) : (
+                )}
+                
+                {step === 2 && (
                     <div>
                         <p className="text-sm text-green-700 bg-green-50 p-3 mb-4 rounded border border-green-200">
                             An OTP has been sent to your email. Please verify your account.
@@ -95,16 +116,44 @@ const Register = () => {
                     </div>
                 )}
 
+                {step === 3 && (
+                    <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
+                        <div className="grid grid-cols-2 gap-3">
+                            {EVENT_CATEGORIES.map(category => (
+                                <button
+                                    key={category}
+                                    type="button"
+                                    onClick={() => {
+                                        setInterests(prev => 
+                                            prev.includes(category)
+                                                ? prev.filter(i => i !== category)
+                                                : [...prev, category]
+                                        );
+                                    }}
+                                    className={`px-3 py-2 rounded-lg border text-sm font-medium transition-all flex items-center justify-center gap-2 ${
+                                        interests.includes(category) 
+                                        ? 'bg-brand-50 border-brand-500 text-brand-700' 
+                                        : 'bg-white border-gray-200 text-gray-600 hover:border-brand-300'
+                                    }`}
+                                >
+                                    {interests.includes(category) && <Check className="w-4 h-4" />}
+                                    {category}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 <button
                     type="submit"
                     disabled={loading}
                     className="w-full bg-gray-900 text-white font-bold py-3 rounded-lg hover:bg-black focus:ring-4 focus:ring-gray-200 transition shadow-md mt-4"
                 >
-                    {loading ? 'Processing...' : (showOTP ? 'Verify & Complete' : 'Sign Up')}
+                    {loading ? 'Processing...' : step === 1 ? 'Sign Up' : step === 2 ? 'Verify OTP' : 'Finish & Go to Dashboard'}
                 </button>
             </form>
 
-            {!showOTP && (
+            {step === 1 && (
                 <p className="text-center mt-6 text-gray-600">
                     Already have an account? <Link to="/login" className="text-gray-900 font-bold hover:underline">Sign in</Link>
                 </p>

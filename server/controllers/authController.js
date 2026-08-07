@@ -1,94 +1,231 @@
-const User = require('../models/User');
-const OTP = require('../models/OTP');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const { sendOTPEmail } = require('../utils/email');
+/**
+ * Auth Controller — Thin controller delegating to authService.
+ * Handles HTTP request/response, delegates business logic to service.
+ */
 
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+const authService = require('../services/authService');
+const { sendOTPEmail, sendPasswordResetEmail, sendWelcomeEmail } = require('../utils/email');
 
-const generateToken = (id, role) => {
-    return jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: '30d' });
-};
-
-exports.register = async (req, res) => {
+/**
+ * POST /api/auth/register
+ */
+exports.register = async (req, res, next) => {
     try {
-        const { name, email, password, role } = req.body;
-        let user = await User.findOne({ email });
-        if (user) return res.status(400).json({ message: 'User already exists' });
+        const { name, email, password } = req.body;
+        const { user, otp } = await authService.registerUser({ name, email, password });
 
-        const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(password, salt);
-
-        user = await User.create({
-            name,
-            email,
-            password: hashedPassword,
-            role: 'user', // Hardcoded to prevent frontend passing role
-            isVerified: false
-        });
-
-        const otp = generateOTP();
-        await OTP.create({ email, otp, action: 'account_verification' });
         await sendOTPEmail(email, otp, 'account_verification');
 
         res.status(201).json({
+            success: true,
             message: 'OTP sent to email. Please verify.',
-            email: user.email
+            email: user.email,
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
     }
 };
 
-exports.login = async (req, res) => {
+/**
+ * POST /api/auth/login
+ */
+exports.login = async (req, res, next) => {
     try {
         const { email, password } = req.body;
-        const user = await User.findOne({ email });
-        if (!user) return res.status(400).json({ message: 'Invalid credentials' });
+        const result = await authService.loginUser({ email, password });
 
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) return res.status(400).json({ message: 'Invalid credentials' });
-
-        if (!user.isVerified && user.role !== 'admin') {
-            const otp = generateOTP();
-            await OTP.findOneAndDelete({ email: user.email, action: 'account_verification' });
-            await OTP.create({ email: user.email, otp, action: 'account_verification' });
-            await sendOTPEmail(user.email, otp, 'account_verification');
-            return res.status(403).json({ message: 'Account not verified', needsVerification: true, email: user.email });
+        if (result.needsVerification) {
+            await sendOTPEmail(result.email, result.otp, 'account_verification');
+            return res.status(403).json({
+                success: false,
+                message: 'Account not verified',
+                needsVerification: true,
+                email: result.email,
+            });
         }
 
         res.json({
-            _id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            token: generateToken(user.id, user.role)
+            success: true,
+            _id: result.user._id,
+            name: result.user.name,
+            email: result.user.email,
+            role: result.user.role,
+            avatar: result.user.avatar,
+            username: result.user.username,
+            token: result.token,
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server Error', error: error.message });
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
     }
 };
 
-exports.verifyOTP = async (req, res) => {
+/**
+ * POST /api/auth/verify-otp
+ */
+exports.verifyOTP = async (req, res, next) => {
     try {
         const { email, otp } = req.body;
-        const validOTP = await OTP.findOne({ email, otp, action: 'account_verification' });
-
-        if (!validOTP) {
-            return res.status(400).json({ message: 'Invalid or expired OTP' });
-        }
-
-        const user = await User.findOneAndUpdate({ email }, { isVerified: true }, { new: true });
-        await OTP.deleteOne({ _id: validOTP._id }); // Delete OTP after usage
+        const result = await authService.verifyAccountOTP({ email, otp });
 
         res.json({
-            _id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            token: generateToken(user.id, user.role)
+            success: true,
+            _id: result.user._id,
+            name: result.user.name,
+            email: result.user.email,
+            role: result.user.role,
+            avatar: result.user.avatar,
+            username: result.user.username,
+            token: result.token,
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server Error' });
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * POST /api/auth/forgot-password
+ */
+exports.forgotPassword = async (req, res, next) => {
+    try {
+        const { email } = req.body;
+        const { otp, user } = await authService.forgotPassword({ email });
+
+        await sendPasswordResetEmail(email, otp);
+
+        res.json({
+            success: true,
+            message: 'Password reset OTP sent to your email',
+            email,
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * POST /api/auth/reset-password
+ */
+exports.resetPassword = async (req, res, next) => {
+    try {
+        const { email, otp, newPassword } = req.body;
+        await authService.resetPassword({ email, otp, newPassword });
+
+        res.json({
+            success: true,
+            message: 'Password has been reset successfully. You can now log in with your new password.',
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * PUT /api/auth/change-password (authenticated)
+ */
+exports.changePassword = async (req, res, next) => {
+    try {
+        const { currentPassword, newPassword } = req.body;
+        await authService.changePassword({
+            userId: req.user.id,
+            currentPassword,
+            newPassword,
+        });
+
+        res.json({
+            success: true,
+            message: 'Password changed successfully',
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * DELETE /api/auth/delete-account (authenticated)
+ */
+exports.deleteAccount = async (req, res, next) => {
+    try {
+        const { password } = req.body;
+        await authService.deleteAccount({ userId: req.user.id, password });
+
+        res.json({
+            success: true,
+            message: 'Account deleted successfully',
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * POST /api/auth/resend-otp
+ */
+exports.resendOTP = async (req, res, next) => {
+    try {
+        const { email } = req.body;
+        const { otp } = await authService.resendOTP({ email });
+
+        await sendOTPEmail(email, otp, 'account_verification');
+
+        res.json({
+            success: true,
+            message: 'OTP resent to your email',
+        });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+/**
+ * GET /api/auth/me (authenticated) — Get current user
+ */
+exports.getMe = async (req, res, next) => {
+    try {
+        res.json({
+            success: true,
+            user: {
+                _id: req.user._id,
+                name: req.user.name,
+                email: req.user.email,
+                role: req.user.role,
+                avatar: req.user.avatar,
+                username: req.user.username,
+                bio: req.user.bio,
+                location: req.user.location,
+                interests: req.user.interests,
+                isVerified: req.user.isVerified,
+                isOrganizerVerified: req.user.isOrganizerVerified,
+                trustScore: req.user.trustScore,
+                badges: req.user.badges,
+                totalEventsHosted: req.user.totalEventsHosted,
+                totalEventsJoined: req.user.totalEventsJoined,
+            },
+        });
+    } catch (error) {
+        next(error);
     }
 };
