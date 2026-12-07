@@ -126,11 +126,18 @@ exports.forgotPassword = async (req, res, next) => {
 exports.resetPassword = async (req, res, next) => {
     try {
         const { email, otp, newPassword } = req.body;
-        await authService.resetPassword({ email, otp, newPassword });
+        const result = await authService.resetPassword({ email, otp, newPassword });
 
         res.json({
             success: true,
-            message: 'Password has been reset successfully. You can now log in with your new password.',
+            message: 'Password has been reset successfully.',
+            _id: result.user._id,
+            name: result.user.name,
+            email: result.user.email,
+            role: result.user.role,
+            avatar: result.user.avatar,
+            username: result.user.username,
+            token: result.token,
         });
     } catch (error) {
         if (error.statusCode) {
@@ -192,7 +199,13 @@ exports.resendOTP = async (req, res, next) => {
         const { email } = req.body;
         const { otp } = await authService.resendOTP({ email });
 
-        await sendOTPEmail(email, otp, 'account_verification');
+        const emailSent = await sendOTPEmail(email, otp, 'account_verification');
+        if (!emailSent) {
+            return res.status(502).json({
+                success: false,
+                message: 'Failed to send OTP email. Please verify email server credentials.',
+            });
+        }
 
         res.json({
             success: true,

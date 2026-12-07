@@ -10,6 +10,10 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { OTP_ACTIONS } = require('../config/constants');
 
+const OTP_TTL_MS = 4 * 60 * 1000; // 4 minutes
+
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+
 const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 
 const generateToken = (id, role) => {
@@ -24,7 +28,8 @@ const generateInvoiceNumber = () => {
  * Register a new user.
  */
 const registerUser = async ({ name, email, password }) => {
-    const existingUser = await User.findOne({ email });
+    const cleanEmail = normalizeEmail(email);
+    const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
         throw { statusCode: 400, message: 'User already exists with this email' };
     }
@@ -34,14 +39,15 @@ const registerUser = async ({ name, email, password }) => {
 
     const user = await User.create({
         name,
-        email,
+        email: cleanEmail,
         password: hashedPassword,
         role: 'user',
         isVerified: false,
     });
 
     const otp = generateOTP();
-    await OTP.create({ email, otp, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
+    await OTP.findOneAndDelete({ email: cleanEmail, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
+    await OTP.create({ email: cleanEmail, otp, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
 
     return { user, otp };
 };
@@ -50,7 +56,8 @@ const registerUser = async ({ name, email, password }) => {
  * Login user.
  */
 const loginUser = async ({ email, password }) => {
-    const user = await User.findOne({ email }).select('+password');
+    const cleanEmail = normalizeEmail(email);
+    const user = await User.findOne({ email: cleanEmail }).select('+password');
     if (!user) {
         throw { statusCode: 400, message: 'Invalid credentials' };
     }
@@ -88,12 +95,18 @@ const loginUser = async ({ email, password }) => {
  * Verify OTP for account verification.
  */
 const verifyAccountOTP = async ({ email, otp }) => {
-    const validOTP = await OTP.findOne({ email, otp, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
-    if (!validOTP) {
+    const cleanEmail = normalizeEmail(email);
+    const validOTP = await OTP.findOne({
+        email: cleanEmail,
+        otp: String(otp || '').trim(),
+        action: OTP_ACTIONS.ACCOUNT_VERIFICATION,
+    });
+    if (!validOTP || Date.now() - new Date(validOTP.createdAt).getTime() > OTP_TTL_MS) {
+        if (validOTP) await OTP.deleteOne({ _id: validOTP._id });
         throw { statusCode: 400, message: 'Invalid or expired OTP' };
     }
 
-    const user = await User.findOneAndUpdate({ email }, { isVerified: true }, { new: true });
+    const user = await User.findOneAndUpdate({ email: cleanEmail }, { isVerified: true }, { new: true });
     await OTP.deleteOne({ _id: validOTP._id });
 
     return {
@@ -113,34 +126,55 @@ const verifyAccountOTP = async ({ email, otp }) => {
  * Forgot password — generates OTP for password reset.
  */
 const forgotPassword = async ({ email }) => {
-    const user = await User.findOne({ email });
+    const cleanEmail = normalizeEmail(email);
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
         throw { statusCode: 404, message: 'No account found with that email address' };
     }
 
     const otp = generateOTP();
-    await OTP.findOneAndDelete({ email, action: OTP_ACTIONS.PASSWORD_RESET });
-    await OTP.create({ email, otp, action: OTP_ACTIONS.PASSWORD_RESET });
+    await OTP.findOneAndDelete({ email: cleanEmail, action: OTP_ACTIONS.PASSWORD_RESET });
+    await OTP.create({ email: cleanEmail, otp, action: OTP_ACTIONS.PASSWORD_RESET });
 
     return { otp, user };
 };
 
 /**
- * Reset password using OTP.
+ * Reset password using OTP, mark email verified, and return auth session for direct login.
  */
 const resetPassword = async ({ email, otp, newPassword }) => {
-    const validOTP = await OTP.findOne({ email, otp, action: OTP_ACTIONS.PASSWORD_RESET });
-    if (!validOTP) {
+    const cleanEmail = normalizeEmail(email);
+    const validOTP = await OTP.findOne({
+        email: cleanEmail,
+        otp: String(otp || '').trim(),
+        action: OTP_ACTIONS.PASSWORD_RESET,
+    });
+    if (!validOTP || Date.now() - new Date(validOTP.createdAt).getTime() > OTP_TTL_MS) {
+        if (validOTP) await OTP.deleteOne({ _id: validOTP._id });
         throw { statusCode: 400, message: 'Invalid or expired OTP' };
     }
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(newPassword, salt);
 
-    await User.findOneAndUpdate({ email }, { password: hashedPassword });
+    const user = await User.findOneAndUpdate(
+        { email: cleanEmail },
+        { password: hashedPassword, isVerified: true, lastActive: new Date() },
+        { new: true }
+    );
     await OTP.deleteOne({ _id: validOTP._id });
 
-    return true;
+    return {
+        user: {
+            _id: user.id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            avatar: user.avatar,
+            username: user.username,
+        },
+        token: generateToken(user.id, user.role),
+    };
 };
 
 /**
@@ -186,7 +220,8 @@ const deleteAccount = async ({ userId, password }) => {
  * Resend OTP for account verification.
  */
 const resendOTP = async ({ email }) => {
-    const user = await User.findOne({ email });
+    const cleanEmail = normalizeEmail(email);
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
         throw { statusCode: 404, message: 'No account found with that email' };
     }
@@ -195,8 +230,8 @@ const resendOTP = async ({ email }) => {
     }
 
     const otp = generateOTP();
-    await OTP.findOneAndDelete({ email, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
-    await OTP.create({ email, otp, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
+    await OTP.findOneAndDelete({ email: cleanEmail, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
+    await OTP.create({ email: cleanEmail, otp, action: OTP_ACTIONS.ACCOUNT_VERIFICATION });
 
     return { otp };
 };

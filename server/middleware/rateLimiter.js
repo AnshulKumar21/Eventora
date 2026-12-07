@@ -17,10 +17,11 @@ const apiLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// Auth rate limiter — stricter: 10 attempts per 15 minutes
+// Auth rate limiter — 50 failed attempts per 15 minutes (successful logins/resets not penalized)
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 10,
+    max: 50,
+    skipSuccessfulRequests: true,
     message: {
         success: false,
         message: 'Too many authentication attempts. Please try again after 15 minutes.',
@@ -29,13 +30,13 @@ const authLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// OTP rate limiter — 5 OTP requests per 10 minutes
+// OTP rate limiter — 30 OTP requests per 10 minutes
 const otpLimiter = rateLimit({
     windowMs: 10 * 60 * 1000, // 10 minutes
-    max: 5,
+    max: 30,
     message: {
         success: false,
-        message: 'Too many OTP requests. Please wait 10 minutes before trying again.',
+        message: 'Too many OTP requests. Please wait a few minutes before trying again.',
     },
     standardHeaders: true,
     legacyHeaders: false,

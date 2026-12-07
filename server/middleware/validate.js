@@ -34,7 +34,7 @@ const validateRegister = [
         .trim()
         .notEmpty().withMessage('Email is required')
         .isEmail().withMessage('Please provide a valid email')
-        .normalizeEmail(),
+        .toLowerCase(),
     body('password')
         .notEmpty().withMessage('Password is required')
         .isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
@@ -47,7 +47,7 @@ const validateLogin = [
         .trim()
         .notEmpty().withMessage('Email is required')
         .isEmail().withMessage('Please provide a valid email')
-        .normalizeEmail(),
+        .toLowerCase(),
     body('password')
         .notEmpty().withMessage('Password is required'),
     handleValidationErrors,
@@ -58,7 +58,7 @@ const validateOTP = [
         .trim()
         .notEmpty().withMessage('Email is required')
         .isEmail().withMessage('Please provide a valid email')
-        .normalizeEmail(),
+        .toLowerCase(),
     body('otp')
         .trim()
         .notEmpty().withMessage('OTP is required')
@@ -72,7 +72,7 @@ const validateForgotPassword = [
         .trim()
         .notEmpty().withMessage('Email is required')
         .isEmail().withMessage('Please provide a valid email')
-        .normalizeEmail(),
+        .toLowerCase(),
     handleValidationErrors,
 ];
 
@@ -81,7 +81,7 @@ const validateResetPassword = [
         .trim()
         .notEmpty().withMessage('Email is required')
         .isEmail().withMessage('Please provide a valid email')
-        .normalizeEmail(),
+        .toLowerCase(),
     body('otp')
         .trim()
         .notEmpty().withMessage('OTP is required')

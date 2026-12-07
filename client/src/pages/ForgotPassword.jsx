@@ -1,4 +1,4 @@
-import { useState, useContext } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ShieldCheck, ArrowRight, CheckCircle2, Eye, EyeOff, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,21 +9,44 @@ import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
 
 const generateStrongPassword = (length = 12) => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#$!';
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '@#$!';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool, rnd) => pool[rnd % pool.length];
   const array = new Uint32Array(length);
   window.crypto.getRandomValues(array);
-  return Array.from(array, (num) => chars[num % chars.length]).join('');
+  const chars = [
+    pick(upper, array[0]),
+    pick(lower, array[1]),
+    pick(digits, array[2]),
+    pick(symbols, array[3]),
+    ...Array.from(array.slice(4), (num) => pick(all, num)),
+  ];
+  return chars.sort(() => 0.5 - Math.random()).join('');
 };
 
 export default function ForgotPassword() {
   const navigate = useNavigate();
-  const { login } = useContext(AuthContext);
+  const { completeAuth } = useContext(AuthContext);
   const [step, setStep] = useState(1); // 1: Email, 2: OTP, 3: New Password
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendTimer, setResendTimer] = useState(0);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (resendTimer <= 0) return;
+    const id = setInterval(() => setResendTimer((prev) => prev - 1), 1000);
+    return () => clearInterval(id);
+  }, [resendTimer]);
+
+  const getApiError = (error, fallback) =>
+    error.response?.data?.errors?.[0]?.message || error.response?.data?.message || fallback;
 
   const handleRequestOTP = async (e) => {
     e.preventDefault();
@@ -32,41 +55,49 @@ export default function ForgotPassword() {
     setLoading(true);
     try {
       await api.post('/auth/forgot-password', { email });
-      toast.success('OTP sent to your email');
+      toast.success('OTP sent to your email (valid for 4 minutes)');
+      setResendTimer(30);
       setStep(2);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to send OTP');
+      toast.error(getApiError(error, 'Failed to send OTP'));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleResendOTP = async () => {
+    if (resendTimer > 0 || resending) return;
+    setResending(true);
+    try {
+      await api.post('/auth/forgot-password', { email });
+      toast.success('A new OTP has been sent to your email');
+      setResendTimer(30);
+    } catch (error) {
+      toast.error(getApiError(error, 'Failed to resend OTP'));
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleVerifyOTP = async (e) => {
     e.preventDefault();
-    if (otp.length !== 6) return toast.error('Enter a valid 6-digit OTP');
-    
-    // We don't verify OTP separately on backend, we just pass it to the reset endpoint
-    // but we move to step 3 on UI first.
+    if (otp.trim().length !== 6) return toast.error('Enter a valid 6-digit OTP');
     setStep(3);
   };
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
     if (newPassword.length < 6) return toast.error('Password must be at least 6 characters');
+    if (!/\d/.test(newPassword)) return toast.error('Password must contain at least one number');
     
     setLoading(true);
     try {
-      await api.post('/auth/reset-password', { email, otp, newPassword });
-      try {
-        const userData = await login(email, newPassword);
-        toast.success('Password updated and logged in!');
-        navigate(userData?.role === 'admin' ? '/admin' : '/dashboard');
-      } catch {
-        toast.success('Password reset successfully! Please sign in.');
-        navigate('/login');
-      }
+      const { data } = await api.post('/auth/reset-password', { email, otp: otp.trim(), newPassword });
+      completeAuth(data);
+      toast.success('Password updated and logged in!');
+      navigate(data?.role === 'admin' ? '/admin' : '/dashboard');
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to reset password');
+      toast.error(getApiError(error, 'Failed to reset password'));
     } finally {
       setLoading(false);
     }
@@ -126,9 +157,17 @@ export default function ForgotPassword() {
               <Button type="submit" fullWidth className="mt-6 shadow-lg shadow-brand-500/25">
                 Verify Code
               </Button>
-              <div className="text-center mt-4">
-                <button type="button" onClick={() => setStep(1)} className="text-sm text-gray-400 hover:text-gray-900 transition-colors">
+              <div className="flex items-center justify-between text-sm mt-4">
+                <button type="button" onClick={() => setStep(1)} className="text-gray-500 hover:text-gray-900 transition-colors">
                   Wrong email? Go back
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResendOTP}
+                  disabled={resendTimer > 0 || resending}
+                  className="font-semibold text-brand-600 hover:text-brand-700 disabled:text-gray-400 disabled:cursor-not-allowed transition-colors"
+                >
+                  {resending ? 'Sending...' : resendTimer > 0 ? `Resend OTP in ${resendTimer}s` : 'Resend OTP'}
                 </button>
               </div>
             </form>

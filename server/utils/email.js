@@ -137,7 +137,7 @@ const sendOTPEmail = async (userEmail, otp, type) => {
         const msg = type === 'account_verification'
             ? 'Use the code below to verify your email and activate your account.'
             : type === 'password_reset'
-                ? 'Use the code below to reset your password. This code expires in 5 minutes.'
+                ? 'Use the code below to reset your password. This code expires in 4 minutes.'
                 : 'Use the code below to verify and confirm your event booking.';
 
         const emoji = type === 'account_verification' ? '📧' : type === 'password_reset' ? '🔐' : '🎫';
@@ -158,7 +158,7 @@ const sendOTPEmail = async (userEmail, otp, type) => {
                             <p style="margin: 0 0 8px 0; color: #666; font-size: 13px; text-transform: uppercase; letter-spacing: 2px;">Your verification code</p>
                             <p style="${otpStyle}">${otp}</p>
                         </div>
-                        <p style="color: #dc3545; font-size: 13px; font-weight: 600;">⏱ This code expires in 5 minutes.</p>
+                        <p style="color: #dc3545; font-size: 13px; font-weight: 600;">⏱ This code expires in 4 minutes.</p>
                         <p style="color: #999; font-size: 13px;">If you didn't request this, please ignore this email. Your account is safe.</p>
                     </div>
                     <div style="${footerStyle}">

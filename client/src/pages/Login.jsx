@@ -1,7 +1,8 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useEffect } from 'react';
 import { AuthContext } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
+import api from '../utils/axios';
 
 const Login = () => {
     const [email, setEmail] = useState('');
@@ -9,16 +10,42 @@ const Login = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [otp, setOtp] = useState('');
     const [showOTP, setShowOTP] = useState(false);
+    const [resendTimer, setResendTimer] = useState(0);
+    const [resending, setResending] = useState(false);
+    const [info, setInfo] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
     const { login, verifyOTP } = useContext(AuthContext);
     const navigate = useNavigate();
 
+    useEffect(() => {
+        if (resendTimer <= 0) return;
+        const id = setInterval(() => setResendTimer((prev) => prev - 1), 1000);
+        return () => clearInterval(id);
+    }, [resendTimer]);
+
+    const handleResendOTP = async () => {
+        if (resendTimer > 0 || resending) return;
+        setResending(true);
+        setError('');
+        setInfo('');
+        try {
+            await api.post('/auth/resend-otp', { email });
+            setInfo('A new OTP has been sent to your email (valid for 4 minutes).');
+            setResendTimer(30);
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to resend OTP');
+        } finally {
+            setResending(false);
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setLoading(true);
         setError('');
+        setInfo('');
         try {
             if (!showOTP) {
                 const data = await login(email, password);
@@ -32,9 +59,10 @@ const Login = () => {
         } catch (err) {
             if (err.needsVerification) {
                 setShowOTP(true);
-                setError('Account not verified. A new OTP has been sent to your email.');
+                setResendTimer(30);
+                setError('Account not verified. A new OTP has been sent to your email (valid for 4 minutes).');
             } else {
-                setError(err.message || err);
+                setError(typeof err === 'string' ? err : err?.message || 'Authentication failed');
             }
         } finally {
             setLoading(false);
@@ -49,6 +77,7 @@ const Login = () => {
             </div>
 
             {error && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-6 text-center shadow-inner border border-red-100">{error}</div>}
+            {info && <div className="bg-green-50 text-green-700 p-3 rounded-lg mb-6 text-center border border-green-200">{info}</div>}
 
             <form onSubmit={handleSubmit} className="space-y-6">
                 {!showOTP ? (
@@ -101,6 +130,16 @@ const Login = () => {
                             onChange={(e) => setOtp(e.target.value)}
                             maxLength="6"
                         />
+                        <div className="text-right mt-2">
+                            <button
+                                type="button"
+                                onClick={handleResendOTP}
+                                disabled={resendTimer > 0 || resending}
+                                className="text-sm font-semibold text-gray-800 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+                            >
+                                {resending ? 'Sending...' : resendTimer > 0 ? `Resend OTP in ${resendTimer}s` : 'Resend OTP'}
+                            </button>
+                        </div>
                     </div>
                 )}
                 <button
