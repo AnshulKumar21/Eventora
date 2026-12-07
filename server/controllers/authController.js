@@ -99,7 +99,13 @@ exports.forgotPassword = async (req, res, next) => {
         const { email } = req.body;
         const { otp, user } = await authService.forgotPassword({ email });
 
-        await sendPasswordResetEmail(email, otp);
+        const emailSent = await sendPasswordResetEmail(email, otp);
+        if (!emailSent) {
+            return res.status(502).json({
+                success: false,
+                message: 'Failed to send OTP email. Please verify email server credentials.',
+            });
+        }
 
         res.json({
             success: true,
