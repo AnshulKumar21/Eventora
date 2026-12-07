@@ -11,6 +11,14 @@
     jwt_secret: "{{ lookup('env', 'JWT_SECRET') | default('', true) }}"
     nagios_server_ip: "{{ lookup('env', 'NAGIOS_SERVER_IP') | default('', true) }}"
     client_url: "{{ lookup('env', 'CLIENT_URL') | default('http://' ~ (ansible_host | default('localhost')), true) }}"
+    gemini_api_key: "{{ lookup('env', 'GEMINI_API_KEY') | default('', true) }}"
+    email_user: "{{ lookup('env', 'EMAIL_USER') | default('', true) }}"
+    email_pass: "{{ lookup('env', 'EMAIL_PASS') | default('', true) }}"
+    cashfree_app_id: "{{ lookup('env', 'CASHFREE_APP_ID') | default('', true) }}"
+    cashfree_secret_key: "{{ lookup('env', 'CASHFREE_SECRET_KEY') | default('', true) }}"
+    cloudinary_cloud_name: "{{ lookup('env', 'CLOUDINARY_CLOUD_NAME') | default('', true) }}"
+    cloudinary_api_key: "{{ lookup('env', 'CLOUDINARY_API_KEY') | default('', true) }}"
+    cloudinary_api_secret: "{{ lookup('env', 'CLOUDINARY_API_SECRET') | default('', true) }}"
 
   handlers:
     - name: Reload nginx
@@ -133,6 +141,14 @@
           MONGO_URI={{ mongo_uri }}
           JWT_SECRET={{ jwt_secret }}
           CLIENT_URL={{ client_url }}
+          GEMINI_API_KEY={{ gemini_api_key }}
+          EMAIL_USER={{ email_user }}
+          EMAIL_PASS={{ email_pass }}
+          CASHFREE_APP_ID={{ cashfree_app_id }}
+          CASHFREE_SECRET_KEY={{ cashfree_secret_key }}
+          CLOUDINARY_CLOUD_NAME={{ cloudinary_cloud_name }}
+          CLOUDINARY_API_KEY={{ cloudinary_api_key }}
+          CLOUDINARY_API_SECRET={{ cloudinary_api_secret }}
       no_log: true
 
     - name: Pull latest application Docker images from Docker Hub

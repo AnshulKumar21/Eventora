@@ -110,6 +110,14 @@ jobs:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           NAGIOS_SERVER_IP: ${{ secrets.NAGIOS_SERVER_IP }}
           CLIENT_URL: http://${{ secrets.EC2_HOST_IP }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          CASHFREE_APP_ID: ${{ secrets.CASHFREE_APP_ID }}
+          CASHFREE_SECRET_KEY: ${{ secrets.CASHFREE_SECRET_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
         run: |
           ansible-playbook \
             -i "${{ secrets.EC2_HOST_IP }}," \
