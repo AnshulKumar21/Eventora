@@ -1,0 +1,187 @@
+---
+- name: Configure EC2 Server, Nginx Reverse Proxy, NRPE, and Deploy MERN Event App
+  hosts: all
+  become: true
+
+  vars:
+    app_dir: /opt/event-management
+    dockerhub_username: "{{ lookup('env', 'DOCKERHUB_USERNAME') | default('', true) }}"
+    image_tag: "{{ lookup('env', 'IMAGE_TAG') | default('latest', true) }}"
+    mongo_uri: "{{ lookup('env', 'MONGO_URI') | default('mongodb://mongodb:27017/eventora', true) }}"
+    jwt_secret: "{{ lookup('env', 'JWT_SECRET') | default('', true) }}"
+    nagios_server_ip: "{{ lookup('env', 'NAGIOS_SERVER_IP') | default('', true) }}"
+    client_url: "{{ lookup('env', 'CLIENT_URL') | default('http://' ~ (ansible_host | default('localhost')), true) }}"
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+    - name: Restart nrpe
+      ansible.builtin.service:
+        name: nagios-nrpe-server
+        state: restarted
+
+  tasks:
+    - name: Update apt package cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install prerequisite packages and Nginx
+      ansible.builtin.apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - nginx
+          - nagios-nrpe-server
+          - nagios-plugins
+        state: present
+
+    - name: Create keyrings directory for Docker APT repository
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Download Docker official GPG key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Add Docker APT repository for Ubuntu 22.04
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+
+    - name: Install Docker Engine and Docker Compose plugin
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+    - name: Ensure Docker service is running and enabled
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add ubuntu user to docker group
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: true
+
+    - name: Allow Nagios server IP in NRPE configuration
+      ansible.builtin.lineinfile:
+        path: /etc/nagios/nrpe.cfg
+        regexp: "^allowed_hosts="
+        line: "allowed_hosts=127.0.0.1,::1{% if nagios_server_ip %},{{ nagios_server_ip }}{% endif %}"
+      notify: Restart nrpe
+
+    - name: Define NRPE check_disk command for Nagios
+      ansible.builtin.copy:
+        dest: /etc/nagios/nrpe.d/eventapp.cfg
+        mode: "0644"
+        content: |
+          command[check_disk]=/usr/lib/nagios/plugins/check_disk -w 20% -c 10% -p /
+      notify: Restart nrpe
+
+    - name: Ensure NRPE service is running and enabled
+      ansible.builtin.service:
+        name: nagios-nrpe-server
+        state: started
+        enabled: true
+
+    - name: Ensure application deployment directory exists
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy docker-compose.yml to EC2 deployment directory
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../docker-compose.yml"
+        dest: "{{ app_dir }}/docker-compose.yml"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Write production environment file for Docker Compose
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/.env"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+        content: |
+          NODE_ENV=production
+          DOCKERHUB_USERNAME={{ dockerhub_username }}
+          IMAGE_TAG={{ image_tag }}
+          MONGO_URI={{ mongo_uri }}
+          JWT_SECRET={{ jwt_secret }}
+          CLIENT_URL={{ client_url }}
+      no_log: true
+
+    - name: Pull latest application Docker images from Docker Hub
+      ansible.builtin.command:
+        cmd: docker compose pull
+        chdir: "{{ app_dir }}"
+      when: dockerhub_username | length > 0
+
+    - name: Start or update MERN application containers
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans
+        chdir: "{{ app_dir }}"
+
+    - name: Wait for backend /api/health endpoint to report HTTP 200
+      ansible.builtin.uri:
+        url: http://127.0.0.1:5000/api/health
+        status_code: 200
+        return_content: true
+      register: health_check
+      retries: 15
+      delay: 4
+      until: health_check.status == 200 and ('"UP"' in health_check.content)
+
+    - name: Deploy Nginx reverse proxy configuration
+      ansible.builtin.template:
+        src: templates/nginx_eventapp.conf.j2
+        dest: /etc/nginx/sites-available/eventapp
+        mode: "0644"
+      notify: Reload nginx
+
+    - name: Enable Eventora Nginx site configuration
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/eventapp
+        dest: /etc/nginx/sites-enabled/eventapp
+        state: link
+      notify: Reload nginx
+
+    - name: Disable default Nginx site if present
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload nginx
+
+    - name: Validate Nginx configuration syntax
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Ensure Nginx service is running and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true

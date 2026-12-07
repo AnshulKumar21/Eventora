@@ -8,3 +8,11 @@ client/dist/
 coverage/
 .vscode/
 .DS_Store
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log

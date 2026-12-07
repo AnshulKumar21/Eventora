@@ -4,6 +4,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const mongoose = require('mongoose');
 
 // Load env vars first
 dotenv.config();
@@ -28,6 +29,9 @@ const { initSocket } = require('./socket');
 const http = require('http');
 
 const app = express();
+
+// Trust Nginx reverse proxy headers (X-Forwarded-For / X-Forwarded-Proto)
+app.set('trust proxy', 1);
 
 // ======================== SECURITY MIDDLEWARE ========================
 app.use(helmet({
@@ -71,9 +75,14 @@ app.use('/api/messages', messageRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
-    res.json({
-        success: true,
-        message: 'Eventora API is running',
+    const dbReadyState = mongoose.connection.readyState;
+    const isDbConnected = dbReadyState === 1;
+
+    res.status(isDbConnected ? 200 : 503).json({
+        success: isDbConnected,
+        status: isDbConnected ? 'UP' : 'DEGRADED',
+        database: isDbConnected ? 'connected' : 'disconnected',
+        uptime: Math.floor(process.uptime()),
         environment: process.env.NODE_ENV || 'development',
         timestamp: new Date().toISOString(),
     });
