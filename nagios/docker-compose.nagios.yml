@@ -1,0 +1,9 @@
+services:
+  nagios:
+    image: jasonrivers/nagios:latest
+    container_name: event_nagios
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:80"
+    volumes:
+      - ./conf.d:/opt/nagios/etc/conf.d:ro
