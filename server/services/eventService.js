@@ -6,20 +6,88 @@ const Event = require('../models/Event');
 const CloudinaryService = require('./cloudinaryService');
 const { EVENT_STATUS, PLATFORM_FEE_PERCENTAGE } = require('../config/constants');
 
-/**
- * Get events with filters, search, and pagination.
- */
-const getEvents = async ({ category, search, status, eventType, page = 1, limit = 12 }) => {
-    const conditions = [];
+const getStartOfToday = () => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return today;
+};
 
-    // Status filter (include events without status field for backward compat)
+/**
+ * Automatically mark active events whose date/endDate has passed as completed.
+ */
+const syncCompletedEvents = async () => {
+    const cutoff = getStartOfToday();
+    await Event.updateMany(
+        {
+            $or: [
+                { status: { $in: [EVENT_STATUS.PUBLISHED, EVENT_STATUS.REGISTRATION_OPEN, EVENT_STATUS.REGISTRATION_CLOSED] } },
+                { status: { $exists: false } },
+            ],
+            $and: [
+                {
+                    $or: [
+                        { endDate: { $lt: cutoff } },
+                        {
+                            $and: [
+                                { $or: [{ endDate: { $exists: false } }, { endDate: null }] },
+                                { date: { $lt: cutoff } },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        { $set: { status: EVENT_STATUS.COMPLETED } }
+    );
+};
+
+/**
+ * Get events with filters, search, timeframe, and pagination.
+ */
+const getEvents = async ({ category, search, status, timeframe, eventType, page = 1, limit = 12 }) => {
+    await syncCompletedEvents();
+
+    const conditions = [];
+    const cutoff = getStartOfToday();
+
+    // Status / timeframe filter
     if (status) {
         conditions.push({ status });
+    } else if (timeframe === 'completed') {
+        conditions.push({ status: EVENT_STATUS.COMPLETED });
+    } else if (timeframe === 'all') {
+        conditions.push({
+            $or: [
+                {
+                    status: {
+                        $in: [
+                            EVENT_STATUS.PUBLISHED,
+                            EVENT_STATUS.REGISTRATION_OPEN,
+                            EVENT_STATUS.REGISTRATION_CLOSED,
+                            EVENT_STATUS.COMPLETED,
+                        ],
+                    },
+                },
+                { status: { $exists: false } },
+            ],
+        });
     } else {
+        // Default & timeframe === 'upcoming': only active non-expired events
         conditions.push({
             $or: [
                 { status: { $in: [EVENT_STATUS.PUBLISHED, EVENT_STATUS.REGISTRATION_OPEN] } },
                 { status: { $exists: false } },
+            ],
+        });
+        conditions.push({
+            $or: [
+                { endDate: { $gte: cutoff } },
+                {
+                    $and: [
+                        { $or: [{ endDate: { $exists: false } }, { endDate: null }] },
+                        { date: { $gte: cutoff } },
+                    ],
+                },
             ],
         });
     }
@@ -64,6 +132,7 @@ const getEvents = async ({ category, search, status, eventType, page = 1, limit 
  * Get event by ID with view count increment.
  */
 const getEventById = async (eventId, incrementView = true) => {
+    await syncCompletedEvents();
     const event = await Event.findById(eventId)
         .populate('createdBy', 'name email avatar username bio trustScore isOrganizerVerified totalEventsHosted')
         .populate('coHosts.user', 'name email avatar username')
@@ -222,6 +291,7 @@ const updateEventStatus = async (eventId, newStatus, userId, userRole) => {
  * Get events created by a specific user (for host dashboard).
  */
 const getEventsByHost = async (userId) => {
+    await syncCompletedEvents();
     const events = await Event.find({ createdBy: userId })
         .sort({ createdAt: -1 });
     return events;
@@ -231,12 +301,13 @@ const getEventsByHost = async (userId) => {
  * Get trending events (most views + bookmarks in recent time).
  */
 const getTrendingEvents = async (limit = 6) => {
+    await syncCompletedEvents();
     const events = await Event.find({
         $or: [
             { status: { $in: [EVENT_STATUS.PUBLISHED, EVENT_STATUS.REGISTRATION_OPEN] } },
             { status: { $exists: false } },
         ],
-        date: { $gte: new Date() },
+        date: { $gte: getStartOfToday() },
     })
         .populate('createdBy', 'name avatar username')
         .sort({ viewCount: -1, bookmarkCount: -1 })
@@ -248,12 +319,13 @@ const getTrendingEvents = async (limit = 6) => {
  * Get latest events.
  */
 const getLatestEvents = async (limit = 6) => {
+    await syncCompletedEvents();
     const events = await Event.find({
         $or: [
             { status: { $in: [EVENT_STATUS.PUBLISHED, EVENT_STATUS.REGISTRATION_OPEN] } },
             { status: { $exists: false } },
         ],
-        date: { $gte: new Date() },
+        date: { $gte: getStartOfToday() },
     })
         .populate('createdBy', 'name avatar username')
         .sort({ createdAt: -1 })

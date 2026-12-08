@@ -10,6 +10,7 @@ import { Sparkles } from 'lucide-react';
 const Home = () => {
     const { user } = React.useContext(AuthContext);
     const [events, setEvents] = useState([]);
+    const [completedEvents, setCompletedEvents] = useState([]);
     const [recommendedEvents, setRecommendedEvents] = useState([]);
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
@@ -47,8 +48,12 @@ const Home = () => {
 
     const fetchEvents = async () => {
         try {
-            const { data } = await api.get(`/events?search=${search}`);
-            setEvents(data);
+            const [upcomingRes, completedRes] = await Promise.all([
+                api.get('/events', { params: { search, timeframe: 'upcoming' } }),
+                api.get('/events', { params: { search, timeframe: 'completed' } }),
+            ]);
+            setEvents(Array.isArray(upcomingRes.data) ? upcomingRes.data : (upcomingRes.data?.events || []));
+            setCompletedEvents(Array.isArray(completedRes.data) ? completedRes.data : (completedRes.data?.events || []));
         } catch (error) {
             console.error('Error fetching events:', error);
         } finally {
@@ -167,12 +172,32 @@ const Home = () => {
                     ))}
                 </div>
             ) : events.length === 0 ? (
-                <div className="text-center py-20 text-xl text-gray-500">No events found matching your search.</div>
+                <div className="text-center py-12 text-lg text-gray-500 bg-gray-50 rounded-2xl border border-gray-100 mb-12">
+                    No upcoming events at the moment.
+                </div>
             ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-16">
                     {events.map(event => (
                         <EventCard key={event._id} event={event} />
                     ))}
+                </div>
+            )}
+
+            {/* Completed Events Section */}
+            {(loading || completedEvents.length > 0) && (
+                <div className="mt-8 mb-12">
+                    <div className="flex items-center justify-between mb-8 px-2 border-b border-gray-200 pb-4">
+                        <h2 className="text-3xl font-extrabold text-gray-900">Completed Events</h2>
+                        <div className="text-gray-500 font-medium">{completedEvents.length} completed</div>
+                    </div>
+
+                    {!loading && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                            {completedEvents.map(event => (
+                                <EventCard key={event._id} event={event} />
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
 

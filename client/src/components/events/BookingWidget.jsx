@@ -8,6 +8,7 @@ import { Card, CardContent } from '../ui/Card';
 import api from '../../utils/axios';
 import { AuthContext } from '../../context/AuthContext';
 import { load } from '@cashfreepayments/cashfree-js';
+import { isEventCompleted } from '../../utils/eventStatus';
 
 export default function BookingWidget({ event, onBookingSuccess }) {
   const { user } = useContext(AuthContext);
@@ -21,7 +22,8 @@ export default function BookingWidget({ event, onBookingSuccess }) {
 
   const isFree = event.ticketPrice === 0;
   const isSoldOut = event.availableSeats <= 0;
-  const isRegistrationOpen = event.status === 'published' || event.status === 'registration_open' || event.status === undefined;
+  const isCompleted = isEventCompleted(event);
+  const isRegistrationOpen = !isCompleted && (event.status === 'published' || event.status === 'registration_open' || event.status === undefined);
 
   // Check if user already has a booking
   useEffect(() => {
@@ -175,10 +177,10 @@ export default function BookingWidget({ event, onBookingSuccess }) {
                 size="lg" 
                 onClick={handleRequestBooking}
                 isLoading={loading}
-                disabled={isSoldOut}
-                className={isSoldOut ? "bg-gray-100 text-gray-400 hover:bg-gray-100 border-0" : ""}
+                disabled={isSoldOut || isCompleted || !isRegistrationOpen}
+                className={(isSoldOut || isCompleted || !isRegistrationOpen) ? "bg-gray-100 text-gray-400 hover:bg-gray-100 border-0" : ""}
               >
-                {isSoldOut ? 'Sold Out' : 'Request to Book'}
+                {isCompleted ? 'Event Completed' : !isRegistrationOpen ? 'Registration Closed' : isSoldOut ? 'Sold Out' : 'Request to Book'}
               </Button>
             )}
 

@@ -10,8 +10,8 @@ const recommendationService = require('../services/recommendationService');
  */
 exports.getEvents = async (req, res, next) => {
     try {
-        const { category, search, status, eventType, page, limit } = req.query;
-        const result = await eventService.getEvents({ category, search, status, eventType, page, limit });
+        const { category, search, status, timeframe, eventType, page, limit } = req.query;
+        const result = await eventService.getEvents({ category, search, status, timeframe, eventType, page, limit });
 
         // Backward compatible: return array directly if no pagination params
         if (!page && !limit) {

@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { FaCalendarAlt, FaMapMarkerAlt, FaHeart, FaRegHeart } from 'react-icons/fa';
 import { AuthContext } from '../../context/AuthContext';
+import { isEventCompleted } from '../../utils/eventStatus';
 
 const EventCard = ({ event, onBookmark, isBookmarked }) => {
     const { user } = useContext(AuthContext);
@@ -13,6 +14,7 @@ const EventCard = ({ event, onBookmark, isBookmarked }) => {
     const imageUrl = event.banner || event.image;
     const creatorId = event.createdBy?._id || event.createdBy;
     const isHost = Boolean(user && event && user._id === creatorId);
+    const completed = isEventCompleted(event);
 
     React.useEffect(() => {
         if (user && !isHost) {
@@ -46,6 +48,12 @@ const EventCard = ({ event, onBookmark, isBookmarked }) => {
                 <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-1 rounded-full text-sm font-bold shadow-sm">
                     {event.ticketPrice === 0 ? <span className="text-green-600">FREE</span> : <span className="text-gray-900">₹{event.ticketPrice}</span>}
                 </div>
+
+                {completed && (
+                    <div className="absolute bottom-3 left-3 bg-gray-900/90 text-white px-3 py-1 rounded-full text-xs font-bold tracking-wide uppercase shadow">
+                        Completed
+                    </div>
+                )}
 
                 {/* Bookmark Button */}
                 {onBookmark && (
@@ -119,6 +127,10 @@ const EventCard = ({ event, onBookmark, isBookmarked }) => {
                     ) : bookingStatus && bookingId ? (
                         <Link to={`/dashboard/bookings/${bookingId}`} className="block w-full text-center bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold py-2 rounded-lg transition shadow-sm">
                             View Status
+                        </Link>
+                    ) : completed ? (
+                        <Link to={`/events/${event._id}`} className="block w-full text-center bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2 rounded-lg transition">
+                            Event Completed
                         </Link>
                     ) : (
                         <Link to={`/events/${event._id}`} className="block w-full text-center bg-brand-50 hover:bg-brand-100 text-brand-600 font-semibold py-2 rounded-lg transition">
