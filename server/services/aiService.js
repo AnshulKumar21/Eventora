@@ -5,9 +5,29 @@
 
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
-// Initialize Gemini
+// Initialize Gemini with automatic fallback across available Flash models
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: 'gemini-3.6-flash' });
+const MODEL_CANDIDATES = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+
+const callWithFallback = async (taskFn) => {
+    let lastError;
+    for (const modelName of MODEL_CANDIDATES) {
+        const candidateModel = genAI.getGenerativeModel({ model: modelName });
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                return await taskFn(candidateModel);
+            } catch (error) {
+                lastError = error;
+                if ((error.status === 429 || error.status === 503) && attempt === 0) {
+                    await new Promise((resolve) => setTimeout(resolve, 1500));
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    throw lastError;
+};
 
 
 /**
@@ -162,7 +182,7 @@ Guidelines:
 const generateContent = async (systemPrompt, userPrompt) => {
     const fullPrompt = `${systemPrompt}\n\n---\n\nUser Input:\n${userPrompt}`;
 
-    const result = await model.generateContent(fullPrompt);
+    const result = await callWithFallback((candidateModel) => candidateModel.generateContent(fullPrompt));
     const response = result.response;
     return response.text();
 };
@@ -229,13 +249,10 @@ const getFallbackResponse = (message) => {
  * Chatbot — conversational AI for platform support (with retry + fallback)
  */
 const chatbot = async (message, conversationHistory = []) => {
-    const MAX_RETRIES = 2;
-    let lastError;
-
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        try {
-            console.log("Gemini chatbot request started");
-            const chat = model.startChat({
+    try {
+        console.log("Gemini chatbot request started");
+        return await callWithFallback(async (candidateModel) => {
+            const chat = candidateModel.startChat({
                 history: [
                     {
                         role: 'user',
@@ -255,22 +272,12 @@ const chatbot = async (message, conversationHistory = []) => {
             const result = await chat.sendMessage(message);
             console.log("Gemini chatbot SUCCESS");
             return result.response.text();
-        } catch (error) {
-            lastError = error;
-            // If rate limited, wait before retry
-            if (error.status === 429 && attempt < MAX_RETRIES) {
-                const waitTime = (attempt + 1) * 2000; // 2s, 4s
-                await new Promise(resolve => setTimeout(resolve, waitTime));
-                continue;
-            }
-            break;
-        }
+        });
+    } catch (error) {
+        console.log("Gemini chatbot FAILED - using fallback");
+        console.error(error);
+        return getFallbackResponse(message);
     }
-
-    // If all retries failed, return a smart fallback instead of throwing
-    console.log("Gemini chatbot FAILED - using fallback");
-    console.error(lastError);
-    return getFallbackResponse(message);
 };
 
 /**
@@ -392,9 +399,7 @@ const generateEventMarketing = async (eventData, platform, tone) => {
         availableSeats: eventData.availableSeats,
     };
 
-    while (attempt <= maxRetries) {
-        try {
-            const prompt = `
+    const prompt = `
 System Instruction: ${SYSTEM_PROMPTS.eventMarketing}
 
 Requested Platform: ${platform}
@@ -402,30 +407,22 @@ Requested Tone: ${tone}
 
 Actual Event Details (DO NOT CHANGE THESE FACTS):
 ${JSON.stringify(safePayload, null, 2)}
-            `;
-            
-            const result = await model.generateContent(prompt);
-            response = await result.response;
-            break; 
-        } catch (error) {
-            console.error(`Gemini Attempt ${attempt + 1} failed:`, {
-                status: error.status,
-                message: error.message
-            });
-            
-            if (error.status === 429) {
-                if (attempt === maxRetries) {
-                    const error429 = new Error('AI is receiving too many requests right now. Please try again in a minute.');
-                    error429.status = 429;
-                    throw error429;
-                }
-                console.log(`Rate limited (429). Retrying in 2 seconds...`);
-                await new Promise(resolve => setTimeout(resolve, 2000));
-                attempt++;
-            } else {
-                throw error;
-            }
+    `;
+
+    try {
+        const result = await callWithFallback((candidateModel) => candidateModel.generateContent(prompt));
+        response = await result.response;
+    } catch (error) {
+        console.error('Gemini eventMarketing failed:', {
+            status: error.status,
+            message: error.message
+        });
+        if (error.status === 429) {
+            const error429 = new Error('AI is receiving too many requests right now. Please try again in a minute.');
+            error429.status = 429;
+            throw error429;
         }
+        throw error;
     }
 
     let text = response.text();
