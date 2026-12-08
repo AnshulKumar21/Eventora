@@ -95,7 +95,7 @@
       ansible.builtin.lineinfile:
         path: /etc/nagios/nrpe.cfg
         regexp: "^allowed_hosts="
-        line: "allowed_hosts=127.0.0.1,::1{% if nagios_server_ip %},{{ nagios_server_ip }}{% endif %}"
+        line: "allowed_hosts=127.0.0.1,::1{% if nagios_server_ip == '0.0.0.0/0' %},0.0.0.0/1,128.0.0.0/1{% elif nagios_server_ip %},{{ nagios_server_ip }}{% endif %}"
       notify: Restart nrpe
 
     - name: Define NRPE check_disk command for Nagios
